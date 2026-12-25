@@ -1,4 +1,5 @@
-# Gazebo Harmonic + Betaflight SITL + the whoop plugin.
+# The whole environment: Gazebo Harmonic, Betaflight SITL, the whoop plugin,
+# and the Python packages fly_sim.py and the tests need.
 # BASE may be any Ubuntu 22.04 image; Gazebo is installed only if it is missing.
 ARG BASE=ubuntu:22.04
 FROM ${BASE}
@@ -10,7 +11,7 @@ RUN set -e; if ! dpkg -s gz-harmonic >/dev/null 2>&1; then \
       echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gazebo.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable jammy main" \
         > /etc/apt/sources.list.d/gazebo.list; \
       apt-get update; apt-get install -y --no-install-recommends gz-harmonic; fi; \
-    for p in build-essential cmake git python3-opencv python3-gz-transport13 python3-gz-msgs10 libgl1-mesa-dri libegl1; do \
+    for p in build-essential cmake git python3-opencv python3-numpy python3-serial python3-gz-transport13 python3-gz-msgs10 libgl1-mesa-dri libegl1; do \
       dpkg -s $p >/dev/null 2>&1 || missing="$missing $p"; done; \
     if [ -n "$missing" ]; then apt-get update; apt-get install -y --no-install-recommends $missing; fi; \
     rm -rf /var/lib/apt/lists/*

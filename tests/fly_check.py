@@ -18,6 +18,9 @@ from gz.msgs10.odometry_pb2 import Odometry
 from gz.transport13 import Node
 
 SIM = Path(__file__).resolve().parent.parent / "sim"
+sys.path.insert(0, str(SIM))
+import world
+
 state = {}
 lock = threading.Lock()
 
@@ -29,7 +32,7 @@ def on_odom(m):
     tilt = math.degrees(math.acos(max(-1, min(1, 1 - 2 * (q.x ** 2 + q.y ** 2)))))
     with lock:
         old = dict(state)
-        state.update(t=t, x=p.x, y=p.y, z=p.z, yaw=yaw, tilt=tilt)
+        state.update(t=t, at=time.monotonic(), x=p.x, y=p.y, z=p.z, yaw=yaw, tilt=tilt)
         dt = t - old.get("t", t)
         if dt > 0:
             for k in "xyz":
@@ -44,11 +47,24 @@ class Pilot:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.i, self.throttle = 0.0, 0.0
         self.track = []
+        self.gap = self.stale = 0.0             # worst pause in commands, oldest position used
+        self.sent = None
 
     def send(self, roll=0, pitch=0, thr=0, yaw=0, arm=False):
         us = [1500 + 500 * roll, 1500 + 500 * pitch, 1000 + 1000 * thr, 1500 + 500 * yaw,
               2000 if arm else 1000] + [1000] * 11
+        now = time.monotonic()
+        self.gap, self.sent = max(self.gap, now - (self.sent or now)), now
         self.sock.sendto(struct.pack("<d16H", time.time(), *map(int, us)), ("127.0.0.1", 9004))
+
+    def hold(self, s):
+        """Sticks that return to the starting point, so drift cannot reach a wall."""
+        ex, ey = world.START[0] - s["x"], world.START[1] - s["y"]
+        # Betaflight softens small stick movements: 0.06 gives only about 0.5 degrees
+        ax, ay = 0.5 * ex - 0.8 * s.get("vx", 0), 0.5 * ey - 0.8 * s.get("vy", 0)
+        c, n = math.cos(s["yaw"]), math.sin(s["yaw"])
+        lim = lambda v: max(-0.3, min(0.3, v))
+        return {"pitch": lim(c * ax + n * ay), "roll": lim(n * ax - c * ay)}
 
     def fly(self, seconds, height=1.1, **sticks):
         with lock:
@@ -57,10 +73,12 @@ class Pilot:
         while time.monotonic() < end:
             with lock:
                 s = dict(state)
+            now = time.monotonic()
+            self.stale = max(self.stale, now - s["at"])
             e = height - s["z"]
             self.i = max(-0.2, min(0.2, self.i + e * 0.01 * 0.10))
             self.throttle = max(0.05, min(0.6, 0.30 + self.i + 0.25 * e - 0.18 * s.get("vz", 0)))
-            self.send(thr=self.throttle, arm=True, **sticks)
+            self.send(thr=self.throttle, arm=True, **(sticks or self.hold(s)))
             self.track.append(s)
             time.sleep(0.01)
         with lock:
@@ -104,15 +122,20 @@ def main():
               f"worst tilt {max(s['tilt'] for s in p.track):.1f} deg")
 
         a, b = p.fly(0.6, pitch=0.25)
+        off = max(math.hypot(q["x"] - world.START[0], q["y"] - world.START[1]) for q in p.track)
+        check("holds position", off < 0.3, f"at most {off:.2f} m off")
         check("pitch stick forward", b["vx"] > 0.2, f"forward speed {b['vx']:+.2f} m/s")
-        p.fly(0.6, pitch=-0.25)
+        p.fly(2.5)
         a, b = p.fly(0.6, roll=0.25)
         check("roll stick right", b["vy"] - a["vy"] < -0.2, f"sideways speed change {b['vy'] - a['vy']:+.2f} m/s (right is -)")
-        p.fly(0.6, roll=-0.25)
+        p.fly(2.5)
         a, b = p.fly(0.5, yaw=0.3)
         turn = math.degrees(math.remainder(b["yaw"] - a["yaw"], 2 * math.pi))
         check("yaw stick right", turn < -3, f"turned {turn:+.0f} deg (right is -)")
 
+        print(f"      worst pause in commands {p.gap * 1000:.0f} ms, oldest position {p.stale * 1000:.0f} ms; "
+              f"at x={b['x']:.2f} y={b['y']:.2f} z={b['z']:.2f}")
+        check("test itself ran smoothly", p.gap < 0.1 and p.stale < 0.1, "no long pauses")
         with lock:
             z0 = state["z"]
         time.sleep(3)

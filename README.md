@@ -23,20 +23,24 @@ Pocket (USB) -> elrs-groundstation control loop -> Betaflight SITL <-> Gazebo ->
 
 ## Run it
 
-Needs Linux with Docker, an Intel or AMD graphics chip, Python 3 with `numpy`,
-`opencv-python` and `pyserial`, and elrs-groundstation cloned next to this
-repository (or set `ELRS_GROUNDSTATION`).
+Needs Linux with Docker, an Intel or AMD graphics chip, and elrs-groundstation cloned
+next to this repository (or set `ELRS_GROUNDSTATION`). Everything else is in the
+container, defined in [`sim/Dockerfile`](sim/Dockerfile): Ubuntu 22.04, Gazebo Harmonic,
+Betaflight SITL and the Python packages. The image takes about 2.2 GB.
 
 ```
 ./sim.sh build          # once
 ./sim.sh                # simulator, leave it running
-python3 fly_sim.py      # second terminal
+./sim.sh fly            # second terminal: video window and Pocket
 ```
+
+To run the PC side without the container, install `numpy`, `opencv-python` and
+`pyserial`, then use `python3 fly_sim.py`.
 
 Connect the Pocket as a USB joystick. Arm switch off and throttle down, press `t`,
 then arm. `k` kills, `c` clears the kill, `q` quits. The drone is always in Angle mode.
 
-`fly_sim.py` never opens the radio's serial port, so it cannot move the real drone.
+The simulator never opens the radio's serial port, so it cannot move the real drone.
 
 ## Tests
 
