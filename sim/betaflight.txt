@@ -1,0 +1,14 @@
+# Loaded into Betaflight SITL at every start.
+# Switches: AUX1 arms. Angle mode is always on in the simulator.
+defaults nosave
+feature -GPS
+feature -TELEMETRY
+map AETR1234
+set baro_hardware = NONE
+set mag_hardware = NONE
+set small_angle = 180
+set failsafe_procedure = DROP
+set failsafe_delay = 5
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 900 2100 0 0
+save
