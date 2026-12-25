@@ -4,9 +4,14 @@
 // data (UDP 9003), take the newest motor commands (UDP 9002) and apply thrust,
 // reaction torque and drag. Packet layouts match betaflight 2026.12.2,
 // src/platform/SIMULATOR/target/SITL/target.h.
+//
+// The two run in lockstep (see betaflight-lockstep.patch): each step waits for
+// Betaflight's answer to the previous one, so a busy computer slows the
+// simulation down but never changes how the drone flies.
 
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -79,13 +84,12 @@ class WhoopPlugin : public sim::System,
     const double dt = std::chrono::duration<double>(_info.dt).count();
     const double now = std::chrono::duration<double>(_info.simTime).count();
 
-    MotorPacket p;
-    while (recv(fd_, &p, sizeof p, 0) == sizeof p)
+    if (lockstep_)
     {
-      for (int i = 0; i < 4; ++i)
-        command_[i] = std::isfinite(p.speed[i]) ? std::clamp<double>(p.speed[i], 0, 1) : 0;
-      lastMotor_ = now;
+      pollfd pf{fd_, POLLIN, 0};
+      if (poll(&pf, 1, 300) <= 0) lockstep_ = false;   // do not hang without Betaflight
     }
+    if (ReceiveMotors()) { lockstep_ = true; lastMotor_ = now; }
     if (now - lastMotor_ > 0.25) command_.fill(0);     // Betaflight is gone
 
     const auto pose = link_.WorldPose(_ecm);
@@ -123,6 +127,7 @@ class WhoopPlugin : public sim::System,
     const Vector3d w = q.RotateVectorReverse(*rate) + Noise(gyroNoise_);
     const Vector3d f = q.RotateVectorReverse(*acc + Vector3d(0, 0, 9.80665)) + Noise(accelNoise_);
 
+    ReceiveMotors();                                   // anything left is an old answer
     FdmPacket s{};
     s.timestamp = std::chrono::duration<double>(_info.simTime).count();
     s.gyro[0] = w.X();  s.gyro[1] = -w.Y();  s.gyro[2] = -w.Z();
@@ -136,6 +141,19 @@ class WhoopPlugin : public sim::System,
   }
 
  private:
+  bool ReceiveMotors()
+  {
+    bool any = false;
+    MotorPacket p;
+    while (recv(fd_, &p, sizeof p, 0) == sizeof p)
+    {
+      for (int i = 0; i < 4; ++i)
+        command_[i] = std::isfinite(p.speed[i]) ? std::clamp<double>(p.speed[i], 0, 1) : 0;
+      any = true;
+    }
+    return any;
+  }
+
   Vector3d Noise(double _sd)
   {
     std::normal_distribution<double> n(0, _sd);
@@ -144,6 +162,7 @@ class WhoopPlugin : public sim::System,
 
   sim::Link link_{sim::kNullEntity};
   int fd_{-1};
+  bool lockstep_{false};
   sockaddr_in fc_{};
   std::array<double, 4> command_{}, speed_{};
   double lastMotor_{-1};

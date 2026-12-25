@@ -21,7 +21,7 @@ GATES = [                               # x, y, centre height, heading, colour
     (0.0, 1.4, 1.1, 0.0, (1.0, 0.25, 0.0)),
     (0.0, -1.4, 1.1, math.pi, (0.0, 0.35, 1.0)),
 ]
-START = (-2.0, 1.4, 0.03, 0.0)          # x, y, z, heading
+START = (-1.5, 0.0, 0.03, 0.0)          # x, y, z, heading: open floor between the gates
 
 
 def box(name, pose, size, rgb):

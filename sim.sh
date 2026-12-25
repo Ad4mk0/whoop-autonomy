@@ -13,7 +13,8 @@ run() {
 }
 case "${1:-start}" in
   build) docker build ${BASE:+--build-arg BASE="$BASE"} -t $image sim ;;
-  start) run --name whoop-sim -p 127.0.0.1:9004:9004/udp -p 127.0.0.1:9010:9010 $image ;;
+  start) run --name whoop-sim -p 127.0.0.1:9004:9004/udp -p 127.0.0.1:9010:9010 \
+           -p 127.0.0.1:9011:9011/udp $image ;;
   fly)   elrs=$(realpath "${ELRS_GROUNDSTATION:-../elrs-groundstation}")
          [ -f "$elrs/host/link.py" ] || { echo "elrs-groundstation not found at $elrs" >&2; exit 1; }
          auth=${XAUTHORITY:-$HOME/.Xauthority}
@@ -26,7 +27,7 @@ case "${1:-start}" in
            -e ELRS_GROUNDSTATION=/elrs -v "$elrs:/elrs:ro" -v "$PWD:/w:ro" -w /w \
            $image python3 fly_sim.py "${@:2}" ;;
   test)  bad=0
-         for t in fly_check camera_check; do
+         for t in fly_check camera_check reset_check; do
            run --network none -v "$PWD:/w:ro" $image python3 /w/tests/$t.py || bad=1
          done
          exit $bad ;;

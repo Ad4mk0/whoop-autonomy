@@ -80,6 +80,36 @@ def test_lens():
     assert abs(got - 30) < 0.5, got
 
 
+def test_import_betaflight():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import import_betaflight as bf
+    dump = """set dshot_idle_value = 750
+set craft_name = SECRET
+set expresslrs_uid = 1,2,3,4,5,6
+profile 0
+set d_roll = 40
+set d_min_roll = 30
+set d_pitch = 46
+set d_min_pitch = 0
+set d_yaw = 0
+set d_min_yaw = 0
+set d_max_gain = 37
+set d_max_advance = 20
+set p_roll = 64
+profile 1
+set p_roll = 99
+rateprofile 0
+set roll_srate = 54
+rateprofile 1
+set roll_srate = 11
+"""
+    out = bf.convert(bf.parse(dump), (4, 5, 0))
+    assert (out["d_roll"], out["d_max_roll"]) == ("30", "40")       # names swapped in 4.6
+    assert (out["d_pitch"], out["d_max_pitch"]) == ("46", "46")     # 0 meant "not used"
+    assert (out["p_roll"], out["roll_srate"], out["motor_idle"]) == ("64", "54", "750")
+    assert "craft_name" not in out and "expresslrs_uid" not in out
+
+
 def test_camera_newest_and_stale():
     srv = socket.create_server(("127.0.0.1", 0))
     cam = SimCamera(srv.getsockname()); cam.start()

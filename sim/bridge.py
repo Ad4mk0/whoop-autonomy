@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Serves the simulated camera on TCP 9010, newest picture first.
 
+Any UDP packet to 9011 puts the drone back at the start, upright.
+
 Each picture: 'WHOP', width, height, simulated time (s), then BGR bytes.
 """
 
+import math
 import os
 import socket
 import struct
@@ -12,7 +15,9 @@ import threading
 os.environ.setdefault("GZ_PARTITION", "whoop")
 
 import numpy as np
+from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.image_pb2 import Image
+from gz.msgs10.pose_pb2 import Pose
 from gz.transport13 import Node
 
 import lens
@@ -49,8 +54,21 @@ def serve(conn):
                 return
 
 
+def reset_loop(node):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("0.0.0.0", 9011))
+    x, y, z, yaw = world.START
+    pose = Pose(name="whoop")
+    pose.position.x, pose.position.y, pose.position.z = x, y, z
+    pose.orientation.z, pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+    while True:
+        sock.recv(64)
+        print("reset", node.request("/world/room/set_pose", pose, Pose, Boolean, 1000), flush=True)
+
+
 if __name__ == "__main__":
     node = Node()
+    threading.Thread(target=reset_loop, args=(node,), daemon=True).start()
     node.subscribe(Image, "/fpv", on_image)
     server = socket.create_server(("0.0.0.0", 9010))
     while True:

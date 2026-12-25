@@ -16,10 +16,12 @@ RUN set -e; if ! dpkg -s gz-harmonic >/dev/null 2>&1; then \
     if [ -n "$missing" ]; then apt-get update; apt-get install -y --no-install-recommends $missing; fi; \
     rm -rf /var/lib/apt/lists/*
 
+COPY betaflight-lockstep.patch /tmp/
 ARG BETAFLIGHT_VERSION=2026.12.2
 ARG BETAFLIGHT_COMMIT=f2dcc029b93038e3bb7db1f6add578cea8463cbb
 RUN git clone -q --depth 1 -b ${BETAFLIGHT_VERSION} https://github.com/betaflight/betaflight.git /tmp/bf \
  && cd /tmp/bf && test "$(git rev-parse HEAD)" = "${BETAFLIGHT_COMMIT}" \
+ && git apply /tmp/betaflight-lockstep.patch \
  && git submodule update -q --init --depth 1 src/config lib/modules/dronecan/libcanard lib/modules/mavlink \
  && make TARGET=SITL -j4 >/tmp/bf.log 2>&1 || { tail -30 /tmp/bf.log; exit 1; } \
  && install -D obj/main/betaflight_SITL.elf /opt/whoop/betaflight && rm -rf /tmp/bf /tmp/bf.log
@@ -27,7 +29,7 @@ RUN git clone -q --depth 1 -b ${BETAFLIGHT_VERSION} https://github.com/betafligh
 COPY plugin /src/plugin
 RUN cmake -S /src/plugin -B /src/build && cmake --build /src/build \
  && install -D /src/build/libWhoopPlugin.so /opt/whoop/plugins/libWhoopPlugin.so
-COPY world.py lens.py bridge.py start.sh betaflight.txt /opt/whoop/sim/
+COPY world.py lens.py bridge.py start.sh betaflight.txt drone.txt /opt/whoop/sim/
 
 ENV BETAFLIGHT=/opt/whoop/betaflight GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/whoop/plugins \
     GZ_IP=127.0.0.1 GZ_PARTITION=whoop HOME=/tmp PYTHONDONTWRITEBYTECODE=1

@@ -38,9 +38,29 @@ To run the PC side without the container, install `numpy`, `opencv-python` and
 `pyserial`, then use `python3 fly_sim.py`.
 
 Connect the Pocket as a USB joystick. Arm switch off and throttle down, press `t`,
-then arm. `k` kills, `c` clears the kill, `q` quits. The drone is always in Angle mode.
+then arm. The mode switch (CH6) works as on the drone: low is Angle, middle Horizon, high Acro.
+`k` kills, `c` clears the kill, `r` puts a disarmed
+drone back at the start, `q` quits.
 
 The simulator never opens the radio's serial port, so it cannot move the real drone.
+
+## Your drone's own tune
+
+`sim/drone.txt` holds the PIDs, rates and filters of the real drone. To update it, save the
+output of `dump all` from Betaflight's command line, then:
+
+```
+python3 tools/import_betaflight.py dump_all.txt > sim/drone.txt && ./sim.sh build
+```
+
+Only flight settings are copied. Keep the dump itself out of Git: it can contain your binding ID.
+
+## Lockstep
+
+Betaflight SITL normally runs on the computer's clock, so a busy laptop could tip the drone over.
+`sim/betaflight-lockstep.patch` makes it take time from the simulation, and Gazebo waits for its
+answer at each step. A slow computer now only makes the simulation slower. The flight code is
+unchanged. The patch derives from Betaflight and is GPL-3.0-or-later; the rest is MIT.
 
 ## Tests
 
@@ -56,6 +76,8 @@ python3 tests/test_host.py --live   # through elrs-groundstation, with ./sim.sh 
 |---|---|
 | 27.98 g drone, 14.1 g battery (LAVA II 580 mAh), 80 mm wheelbase | published |
 | thrust 6.33 times the weight | published; assumed to include the battery |
+| PIDs, rates, filters | read from the drone (Betaflight 4.5.0) |
+| dynamic notch, dynamic idle, battery sag compensation, turtle mode | on the drone, not in the simulator |
 | motor response, drag, inertia, sensor noise | guessed |
 | camera tilt, room and gate sizes | guessed, marked `MEASURE` in `sim/world.py` |
 | lens | even 120 degree view; the real one is wider and not yet measured |

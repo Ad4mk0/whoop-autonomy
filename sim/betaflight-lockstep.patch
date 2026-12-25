@@ -1,0 +1,157 @@
+Runs Betaflight SITL in lockstep with the simulator. Flight code is unchanged.
+Derived from Betaflight, so this file is licensed GPL-3.0-or-later.
+
+diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
+index a24de36..079c0ca 100644
+--- a/src/platform/SIMULATOR/sitl.c
++++ b/src/platform/SIMULATOR/sitl.c
+@@ -110,6 +110,22 @@ static bool workerRunning = true;
+ static udpLink_t stateLink, pwmLink, pwmRawLink, rcLink;
+ static pthread_mutex_t updateLock;
+ static pthread_mutex_t mainLoopLock;
++
++// Lockstep clock. While a simulator is connected, time only passes when it sends
++// a packet: the main loop runs up to the packet's time, answers with the motor
++// values and waits. Without a simulator, time runs normally.
++static pthread_mutex_t simClockLock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t simClockCond = PTHREAD_COND_INITIALIZER;
++static pthread_t mainThread;
++static bool simClockActive = false;
++static uint64_t simClockNow = 0;        // us
++static uint64_t simClockTarget = 0;     // us
++static double simClockOffset = 0;       // us
++static double simClockLast = 0;         // s
++static int64_t realClockOffset = 0;     // us
++
++static void simClockSet(double timestamp);
++
+ static char simulator_ip[32] = "127.0.0.1";
+ 
+ static const char *configFilePath = NULL;
+@@ -516,6 +532,7 @@ static void* udpThread(void* data)
+                 fdm_received = true;
+             }
+             updateState(&fdmPkt);
++            simClockSet(fdmPkt.timestamp);
+         }
+     }
+ 
+@@ -569,6 +586,7 @@ void systemInit(void)
+     int ret;
+ 
+     clock_gettime(CLOCK_MONOTONIC, &start_time);
++    mainThread = pthread_self();
+     printf("[system]Init...\n");
+ 
+     // Close the GPX track file cleanly on exit
+@@ -676,28 +694,57 @@ uint64_t millis64_real(void)
+     return 1.0e3*((ts.tv_sec + (ts.tv_nsec*1.0e-9)) - (start_time.tv_sec + (start_time.tv_nsec*1.0e-9)));
+ }
+ 
+-uint64_t micros64(void)
++static void simClockSet(double timestamp)
+ {
+-    static uint64_t last = 0;
+-    static uint64_t out = 0;
+-    uint64_t now = nanos64_real();
++    pthread_mutex_lock(&simClockLock);
++    if (!simClockActive || timestamp < simClockLast) {
++        simClockOffset = simClockNow - timestamp * 1e6;
++        simClockActive = true;
++    }
++    simClockLast = timestamp;
++    simClockTarget = timestamp * 1e6 + simClockOffset;
++    pthread_cond_signal(&simClockCond);
++    pthread_mutex_unlock(&simClockLock);
++}
+ 
+-    out += (now - last) * simRate;
+-    last = now;
++static uint64_t simClockAdvance(uint32_t us)
++{
++    pthread_mutex_lock(&simClockLock);
++    if (pthread_equal(pthread_self(), mainThread)) {
++        if (simClockActive && simClockNow >= simClockTarget) {
++            udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
++            struct timespec until;
++            clock_gettime(CLOCK_REALTIME, &until);
++            until.tv_nsec += 500 * 1000 * 1000;
++            until.tv_sec += until.tv_nsec / 1000000000;
++            until.tv_nsec %= 1000000000;
++            while (simClockNow >= simClockTarget) {
++                if (pthread_cond_timedwait(&simClockCond, &simClockLock, &until) != 0) {
++                    simClockActive = false;     // simulator gone
++                    realClockOffset = (int64_t)simClockNow - (int64_t)micros64_real();
++                    break;
++                }
++            }
++        }
++        if (simClockActive) {
++            simClockNow += us;
++        } else {
++            simClockNow = micros64_real() + realClockOffset;
++        }
++    }
++    const uint64_t now = simClockNow;
++    pthread_mutex_unlock(&simClockLock);
++    return now;
++}
+ 
+-    return out / 1000;
++uint64_t micros64(void)
++{
++    return simClockAdvance(1);
+ }
+ 
+ uint64_t millis64(void)
+ {
+-    static uint64_t last = 0;
+-    static uint64_t out = 0;
+-    uint64_t now = nanos64_real();
+-
+-    out += (now - last) * simRate;
+-    last = now;
+-
+-    return out / (1000 * 1000);
++    return micros64() / 1000;
+ }
+ 
+ uint32_t micros(void)
+@@ -745,12 +792,16 @@ static void microsleep(uint32_t usec)
+ 
+ void delayMicroseconds(uint32_t us)
+ {
+-    microsleep(us / simRate);
++    delayMicroseconds_real(us);
+ }
+ 
+ void delayMicroseconds_real(uint32_t us)
+ {
+-    microsleep(us);
++    if (simClockActive && pthread_equal(pthread_self(), mainThread)) {
++        simClockAdvance(us);
++    } else {
++        microsleep(us);
++    }
+ }
+ 
+ void delay(uint32_t ms)
+@@ -758,7 +809,7 @@ void delay(uint32_t ms)
+     uint64_t start = millis64();
+ 
+     while ((millis64() - start) < ms) {
+-        microsleep(1000);
++        delayMicroseconds_real(1000);
+     }
+ }
+ 
+@@ -834,7 +885,8 @@ static void pwmCompleteMotorUpdate(void)
+         pwmPkt.motor_speed[i] = motorsPwm[i] / outScale;
+     }
+ 
+-    // get one "fdm_packet" can only send one "servo_packet"!!
++    // In lockstep the motor values are sent when the main loop has caught up.
++    if (simClockActive) return;
+     if (pthread_mutex_trylock(&updateLock) != 0) return;
+     udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
+     udpSend(&pwmRawLink, &pwmRawPkt, sizeof(servo_packet_raw));

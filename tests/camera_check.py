@@ -56,7 +56,7 @@ bend_ms = (time.perf_counter() - t1) * 1000
 colour = float(np.abs(img[..., 0].astype(int) - img[..., 2]).mean())
 if len(sys.argv) > 1:
     cv2.imwrite(sys.argv[1], img[..., ::-1])
-ok = fps > 24 and speed > 0.9 and colour > 3 and img.std() > 10
+ok = fps > 24 and speed > 0.8 and colour > 3 and img.std() > 10
 print(f"{'PASS' if ok else 'FAIL'}  camera: {w}x{h}, {fps:.1f} pictures/s, "
       f"simulator at {speed:.2f}x real time, colour difference {colour:.0f}, lens step {bend_ms:.1f} ms")
 sys.exit(not ok)

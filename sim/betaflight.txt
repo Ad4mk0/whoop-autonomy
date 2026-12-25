@@ -1,5 +1,6 @@
 # Loaded into Betaflight SITL at every start.
-# Switches: AUX1 arms. Angle mode is always on in the simulator.
+# Then the real drone's flight settings are added from drone.txt.
+# Switches as on the drone: CH5 arms; CH6 low = Angle, middle = Horizon, high = Acro.
 defaults nosave
 feature -GPS
 feature -TELEMETRY
@@ -7,8 +8,6 @@ map AETR1234
 set baro_hardware = NONE
 set mag_hardware = NONE
 set small_angle = 180
-set failsafe_procedure = DROP
-set failsafe_delay = 5
 aux 0 0 0 1700 2100 0 0
-aux 1 1 1 900 2100 0 0
-save
+aux 1 1 1 900 1300 0 0
+aux 2 2 1 1300 1700 0 0

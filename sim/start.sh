@@ -6,7 +6,8 @@ export GZ_PARTITION=${GZ_PARTITION:-whoop}   # the default needs a user name
 run=${RUN_DIR:-/tmp/whoop}
 mkdir -p "$run" && cd "$run"
 python3 "$here/world.py" "$@" > world.sdf
-"$BETAFLIGHT" --config "$here/betaflight.txt" > config.log 2>&1
+{ cat "$here/betaflight.txt" "$here/drone.txt"; echo save; } > settings.txt
+"$BETAFLIGHT" --config settings.txt > config.log 2>&1
 if grep -aE '###|Invalid|ERROR' config.log; then
   echo "Betaflight rejected a setting" >&2; exit 1
 fi

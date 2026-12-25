@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Fly the simulated whoop with the Pocket. Start ./sim.sh first.
 
-Keys: t transmit on/off, k kill, c clear kill, q quit.
+Keys: t transmit on/off, k kill, c clear kill, r back to start (disarmed), q quit.
 """
 
 import argparse
+import socket
 
 import cv2
 import numpy as np
@@ -48,6 +49,13 @@ def main():
                 link.kill()
             elif key == ord("c"):
                 msg = "kill cleared" if link.clear_kill() else "disarm on the Pocket first"
+            elif key == ord("r"):
+                if link.tx_on and link.control.armed:
+                    msg = "disarm first, then r"
+                else:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                        u.sendto(b"reset", ("127.0.0.1", 9011))
+                    msg = "back at the start"
             elif key == ord("q"):
                 if link.can_quit():
                     break
